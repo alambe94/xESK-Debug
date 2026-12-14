@@ -11,10 +11,36 @@ or follow the [five-minute team demo](demo/README.md).
 Check the ZIP with `Get-FileHash -Algorithm SHA256 <zip-path>` against
 the release's SHA256SUMS file before extracting. The preview is unsigned.
 
-## Choose your package
+## First run on Windows
 
-The bench bundle includes GDB and OpenOCD. For the smaller starter ZIP, add
-the complete tool directories next to `setup-vscode.exe` before opening it.
+1. Extract the ZIP to a writable folder. Open `setup-vscode.exe` and choose
+   **Install tools**. Confirm the download. The wizard also offers setup
+   when you first create a workspace. No administrator rights are needed.
+2. Plug in the xESK USB data cable or choose **TCP** on a trusted LAN.
+   Select your board, then **DAP1** or **DAP2**. Choose **Test DAP** while
+   other debug sessions are closed. A reply ending in A means DAP1 and B
+   means DAP2. This requests only the CMSIS-DAP serial number. It does not
+   connect to a target, check target power or test SWD/JTAG wiring.
+3. Choose the project, protocol and clock. Select **Create workspace**,
+   open it in VS Code, install the recommended Cortex-Debug extension if
+   needed and press **F5**. See the target-specific instructions below.
+
+USB discovery reads the Windows device tree without claiming an interface.
+Each board is listed once with the available DAP lanes. The wizard selects
+a single probe automatically and uses its USB serial in generated workspaces.
+Use **Find boards** after reconnecting. Select the lane wired to your target.
+
+### Tool downloads and offline setup
+
+The starter downloads the pinned Arm GDB archive from GitHub and the upstream
+OpenOCD Windows CI artifact through [nightly.link](https://nightly.link/).
+It checks SHA-256 before extracting with Windows tar.exe. Existing complete
+tool folders are reused. Move incomplete folders aside before retrying.
+The local bench bundle already includes these tools. The wizard does not
+install VS Code or extensions on your behalf.
+
+If downloads are blocked or the CI artifact expires, install the complete
+tool directories next to `setup-vscode.exe` manually.
 
 - Extract [Arm GDB](https://github.com/alambe94/xpack-arm-gdb/archive/cd9b200f6ee674ef950ca6ccf7784be1de940f5a.zip)
   into `gdb`. Check that `gdb/bin` contains arm-none-eabi-gdb.exe, nm and objdump.
@@ -115,6 +141,20 @@ GDB can warn about CP1252 conversion while displaying variables.
 Offline tests parse all three profiles on both lanes over SWD and JTAG.
 A local TCP responder checks the port, framing and Connect request. QEMU
 provides a separate stepping check for the RAM counter.
+
+## Command-line checks
+
+From the extracted folder, pipe output through PowerShell to wait for the
+Windows GUI executable. The install command downloads missing tools without
+a dialog. Replace the example serial or hostname with your board's value.
+
+```powershell
+.\setup-vscode.exe --install-tools | Out-String
+.\setup-vscode.exe --discover-usb | Out-String
+.\setup-vscode.exe --discover | Out-String
+.\setup-vscode.exe --test-dap USB xESK123456abcdef 1 | Out-String
+.\setup-vscode.exe --test-dap TCP bench-01.local 2 | Out-String
+```
 
 ## Build the starter from source
 

@@ -22,6 +22,19 @@ class Setup : Form
         return path.Replace('\\', '/');
     }
 
+    static string Host(string address)
+    {
+        IPAddress ip;
+        address = address.ToLowerInvariant();
+        if (address.EndsWith(".local.", StringComparison.Ordinal))
+            address = address.Substring(0, address.Length - 1);
+        if (!Discovery.LocalName(address) &&
+            (!IPAddress.TryParse(address, out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+             ip.ToString() != address))
+            throw new ArgumentException("Enter a board.local name or IPv4 address without a port.");
+        return address;
+    }
+
     static string Generate(string folder, string file, string link, string lane,
                            string protocol, string rate, string address,
                            string cpu = "", string ap = "", string debugBase = "")
@@ -50,19 +63,14 @@ class Setup : Form
                                           "set xESK_KHZ " + rate };
         string identityHost = "";
         if (link == "TCP") {
-            IPAddress ip;
-            address = address.ToLowerInvariant();
-            if (address.EndsWith(".local.", StringComparison.Ordinal))
-                address = address.Substring(0, address.Length - 1);
-            if (!Discovery.LocalName(address) &&
-                (!IPAddress.TryParse(address, out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
-                 ip.ToString() != address))
-                throw new ArgumentException("Enter a board.local name or IPv4 address without a port.");
+            address = Host(address);
             if (Discovery.LocalName(address)) identityHost = address + "-";
             commands.Add("set xESK_HOST " + address);
         } else if (address != "") {
             if (!Regex.IsMatch(address, @"\A[a-zA-Z0-9_-]{1,100}\z"))
                 throw new ArgumentException("Invalid USB serial.");
+            address = Probe.Serial(address);
+            identityHost = address + "-";
             commands.Add("set xESK_SERIAL " + address);
         }
 
@@ -153,7 +161,7 @@ class Setup : Form
     {
         Text = "xESK Debug   |   TM4C / Cortex-R";
         Font = new System.Drawing.Font("Segoe UI", 10);
-        ClientSize = new System.Drawing.Size(550, 522);
+        ClientSize = new System.Drawing.Size(550, 566);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
@@ -162,11 +170,11 @@ class Setup : Form
         var link = Choice("Connection", 56, "USB", "TCP");
         var hint = LabelAt("Serial (optional)", 132);
         var address = Field(132);
-        var picker = Choice("Discovered board", 94, "Select TCP to find boards");
+        var picker = Choice("Discovered board", 94, "Looking for USB boards...");
         picker.Width = 257;
         picker.DropDownWidth = 490;
         var scan = ActionButton("Find boards", 427, 92, 102);
-        picker.Enabled = scan.Enabled = false;
+        picker.Enabled = false;
         var lane = Choice("DAP port", 170, "DAP1  /  USB interface 5", "DAP2  /  USB interface 6");
         int generation = 0;
         picker.SelectedIndexChanged += delegate {
@@ -174,6 +182,7 @@ class Setup : Form
             if (board != null) address.Text = board.Host;
         };
         scan.Click += async delegate {
+            bool usb = link.Text == "USB";
             int request = ++generation;
             scan.Enabled = picker.Enabled = false;
             picker.Items.Clear();
@@ -181,14 +190,15 @@ class Setup : Form
             picker.SelectedIndex = 0;
             List<Board> found = null;
             try {
-                found = await System.Threading.Tasks.Task.Run(() => Discovery.Browse());
+                found = await System.Threading.Tasks.Task.Run(() => usb ? Probe.UsbBoards() : Discovery.Browse());
             } catch (System.Net.NetworkInformation.NetworkInformationException) { }
               catch (System.Net.Sockets.SocketException) { }
+              catch (IOException) { }
             if (IsDisposed || request != generation) return;
             scan.Enabled = true;
             picker.Items.Clear();
             if (found == null || found.Count == 0) {
-                picker.Items.Add(found == null ? "Scan failed. Enter host below" : "None found. Enter host below");
+                picker.Items.Add(found == null ? "Scan failed. Enter host below" : "None found. Enter manually");
                 picker.SelectedIndex = 0;
                 return;
             }
@@ -209,12 +219,8 @@ class Setup : Form
             address.Text = "";
             picker.Items.Clear();
             picker.Enabled = false;
-            scan.Enabled = tcp;
-            if (tcp) scan.PerformClick();
-            else {
-                picker.Items.Add("Select TCP to find boards");
-                picker.SelectedIndex = 0;
-            }
+            scan.Enabled = true;
+            scan.PerformClick();
         };
         var protocol = Choice("Protocol", 208, "SWD", "JTAG");
         var rate = Choice("Clock (kHz)", 246, Rates);
@@ -251,10 +257,69 @@ class Setup : Form
                 }
         };
         var create = ActionButton("Create workspace", 338, 476, 191);
-        create.Click += delegate {
+        var install = ActionButton("Install tools", 16, 476, 143);
+        var test = ActionButton("Test DAP", 172, 476, 146);
+        var status = LabelAt("", 514);
+        status.AutoSize = false;
+        status.Width = 514;
+        status.Height = 42;
+        status.Text = Dependencies.Complete() ? "GDB and OpenOCD found." : "Install GDB and OpenOCD before creating a workspace.";
+        bool busy = false;
+        Func<System.Threading.Tasks.Task<bool>> ensureTools = async () => {
+            if (Dependencies.Complete()) {
+                status.Text = "GDB and OpenOCD found.";
+                return true;
+            }
+            if (MessageBox.Show("Download missing Arm GDB from GitHub and OpenOCD via nightly.link? " +
+                    "Downloads are checked against pinned SHA-256 hashes and installed beside this wizard.",
+                    Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return false;
+            busy = true;
+            install.Enabled = create.Enabled = false;
+            status.Text = "Downloading and verifying tools...";
+            try {
+                await System.Threading.Tasks.Task.Run(() => Dependencies.Install());
+                status.Text = "GDB and OpenOCD installed.";
+                return true;
+            } catch (Exception ex) {
+                status.Text = "Tool setup failed. See README for manual installation.";
+                MessageBox.Show(ex.Message, Text);
+                return false;
+            } finally {
+                busy = false;
+                install.Enabled = create.Enabled = true;
+            }
+        };
+        FormClosing += delegate(object sender, FormClosingEventArgs e) {
+            if (busy && e.CloseReason == CloseReason.UserClosing) {
+                e.Cancel = true;
+                status.Text = "Please wait until tool installation finishes.";
+            }
+        };
+        install.Click += async delegate { await ensureTools(); };
+        test.Click += async delegate {
+            string transport = link.Text;
+            int port = lane.SelectedIndex + 1;
+            string target = address.Text.Trim();
+            string caption = transport + " DAP" + port;
+            test.Enabled = false;
+            status.Text = "Checking " + caption + "...";
+            try {
+                if (transport == "TCP") target = Host(target);
+                string serial = await System.Threading.Tasks.Task.Run(() => Probe.Check(transport,target,port));
+                if (!IsDisposed) status.Text = caption + " replied " + serial + ". Target not tested.";
+            } catch (Exception ex) {
+                if (!IsDisposed) status.Text = caption + " failed. " + ex.Message;
+            } finally { if (!IsDisposed) test.Enabled = true; }
+        };
+        Shown += delegate { scan.PerformClick(); };
+        create.Click += async delegate {
             try {
                 if (file.Enabled && (file.Text.Trim()=="" || folder.Text.Trim()==""))
                     throw new ArgumentException("Select your project folder and executable.");
+                if (!await ensureTools()) return;
+                if (link.Text == "USB" && address.Text.Trim() == "" &&
+                    (picker.Items.Count > 2 || !scan.Enabled))
+                    throw new ArgumentException("Wait for discovery and select one USB board.");
                 string path = Generate(folder.Text, file.Enabled ? file.Text : "", link.Text, (lane.SelectedIndex+1).ToString(),
                                        protocol.Text.ToLowerInvariant(), rate.Text, address.Text.Trim(),
                                        mode.SelectedIndex == 2 ? "R4F" : mode.SelectedIndex == 3 ? "R5F" : "",
@@ -271,6 +336,18 @@ class Setup : Form
     {
         if (args.Length > 0) {
             try {
+                if (args.Length == 1 && args[0] == "--install-tools") {
+                    Dependencies.Install();
+                    return 0;
+                }
+                if (args.Length == 1 && args[0] == "--discover-usb") {
+                    Console.WriteLine(new JavaScriptSerializer().Serialize(Probe.UsbBoards()));
+                    return 0;
+                }
+                if (args.Length == 4 && args[0] == "--test-dap") {
+                    Console.WriteLine(Probe.Check(args[1], args[1] == "TCP" ? Host(args[2]) : args[2], Int32.Parse(args[3])));
+                    return 0;
+                }
                 if (args.Length == 1 && args[0] == "--discover") {
                     Console.WriteLine(new JavaScriptSerializer().Serialize(Discovery.Browse()));
                     return 0;
@@ -280,7 +357,7 @@ class Setup : Form
                 Array.Resize(ref args, 11);
                 Generate(args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8] ?? "", args[9], args[10]);
                 return 0;
-            } catch (Exception) { return 1; }
+            } catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
         }
         Application.EnableVisualStyles();
         Application.Run(new Setup());

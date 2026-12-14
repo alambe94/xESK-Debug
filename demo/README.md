@@ -6,6 +6,7 @@ Use a test TM4C1294XL with its external debug adapter, target power and
 an xESK probe. With both boards off, align pin 1 on DAP1. Connect the
 probe's USB data port and Ethernet, then power the boards. Install VS Code
 and Cortex-Debug. Follow [the setup guide](../README.md) to prepare the kit.
+Choose **Install tools** if needed and **Test DAP** to confirm the lane.
 Generate two RAM counter workspaces, one for USB and one for TCP, on DAP1
 at 1000 kHz SWD. Select TCP on a trusted LAN and pick the board by name and ID.
 The demo resets the MCU and overwrites RAM. Save any work first.

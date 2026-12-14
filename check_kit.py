@@ -37,6 +37,29 @@ def frame(stream):
     return stream.read(count)
 
 
+def check_info(kit):
+    for lane, expected in ((1, "ESKDUALDAP01-A"), (2, "ESKDUALDAP01-B")):
+        for identity in (expected, "ESKDUALDAP01-X"):
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 4440 + lane))
+                listener.listen(1)
+                listener.settimeout(5)
+                with subprocess.Popen([kit / "setup-vscode.exe", "--test-dap", "TCP", "127.0.0.1", str(lane)],
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+                    conn, _ = listener.accept()
+                    with conn, conn.makefile("rb") as stream:
+                        conn.settimeout(4)
+                        assert frame(stream) == b"\0\3"
+                        reply = b"\0\x0f" + identity.encode() + b"\0"
+                        conn.sendall(struct.pack("<4sHBB", b"DAP\0", len(reply), 2, 0) + reply)
+                        assert frame(stream) is None
+                    out, _ = proc.communicate(timeout=5)
+                    assert (proc.returncode == 0) == (identity == expected)
+                    if identity == expected:
+                        assert out.strip() == expected.encode()
+    print("DAP_Info identity, lane mismatch and no target access OK")
+
+
 def tcp_probe(config, lane, protocol):
     # Accept only localhost, stop at Connect, never emulate a target.
     with socket.socket() as listener:
@@ -161,6 +184,10 @@ def check(kit, qemu):
         assert generate(kit, project, "TCP", 1, "swd", "localhost; exit", elf) != 0
         assert generate(kit, project, "TCP", 1, "swd", "127.0.0.2", elf) != 0
         assert generate(kit, project, "USB", 1, "swd", "", existing) != 0
+        assert generate(kit, project, "USB", 2, "jtag", "XESK123456ABCDEF", elf) == 0
+        ws = project / "xESK-xESK123456abcdef-USB-DAP2-jtag.code-workspace"
+        assert "set xESK_SERIAL xESK123456abcdef" in ws.read_text()
+    check_info(kit)
     simulate(kit, qemu)
 
 
