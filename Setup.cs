@@ -14,7 +14,7 @@ using System.Windows.Forms;
 class Setup : Form
 {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
-    static readonly string[] Rates = { "100", "1000", "4000", "7407" };
+    static readonly string[] Rates = { "100", "1000", "4000", "7407", "9800", "10000" };
     static string FileInKit(string name)
     {
         string path = Path.Combine(Root, name);
@@ -37,12 +37,22 @@ class Setup : Form
 
     static string Generate(string folder, string file, string link, string lane,
                            string protocol, string rate, string address,
-                           string cpu = "", string ap = "", string debugBase = "")
+                           string cpu = "", string ap = "", string debugBase = "",
+                           string target = null, bool flash = false)
     {
         bool demo = file == "";
         bool cortexR = cpu != "";
         if (cortexR && (demo || (cpu != "R4F" && cpu != "R5F")))
             throw new ArgumentException("Choose a Cortex-R profile and its matching ELF.");
+        bool custom = target != null;
+        if (custom) {
+            if (demo || cortexR || !File.Exists(target) ||
+                !String.Equals(Path.GetExtension(target), ".cfg", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Select a trusted OpenOCD target .cfg file and matching ARM ELF.");
+            target = Path.GetFullPath(target).Replace('\\','/');
+        }
+        if (!custom && !cortexR && protocol == "jtag" && rate == "10000")
+            throw new ArgumentException("TM4C JTAG rounds 10000 kHz above its limit. Select 9800 kHz.");
         bool big;
         folder = Path.GetFullPath(demo ? Path.Combine(Root, "demo") : folder);
         string elf = demo ? FileInKit("demo/counter.elf") : Path.GetFullPath(file).Replace('\\', '/');
@@ -52,7 +62,7 @@ class Setup : Form
                 throw new ArgumentException("Choose a 32-bit ELF.");
             int encoding = input.ReadByte();
             big = encoding == 2;
-            if (encoding != 1 && !(big && cortexR)) throw new ArgumentException("Unsupported ELF byte order.");
+            if (encoding != 1 && !(big && (cortexR || custom))) throw new ArgumentException("Unsupported ELF byte order.");
             input.BaseStream.Position = 18;
             if (input.ReadUInt16() != (big ? 0x2800 : 40)) throw new ArgumentException("Choose an ARM ELF.");
         }
@@ -90,8 +100,20 @@ class Setup : Form
         }
         string prefix = "xESK DAP" + lane + " / " + link + " / " + protocol.ToUpperInvariant() + " - ";
         if (cortexR) prefix += "Cortex-" + cpu + " ";
+        string scripts = Root.Replace('\\','/') + "openocd/share/openocd/scripts";
+        string[] search = new string[] { scripts };
+        string[] files;
+        if (custom) {
+            string label = Path.GetFileNameWithoutExtension(target);
+            identity = "cfg-" + label + (flash ? "-launch-" : "-");
+            prefix += label + " ";
+            search = new string[] { Path.GetDirectoryName(target).Replace('\\','/'), scripts };
+            files = new string[] { FileInKit("adapter.cfg"), target, FileInKit("clock.cfg") };
+        } else {
+            files = new string[] { FileInKit(cortexR ? "cortex-r.cfg" : "tm4c1294.cfg") };
+        }
         var configs = new List<Dictionary<string, object>>();
-        foreach (bool attach in demo ? new bool[] { false } : cortexR ? new bool[] { true } : new bool[] { true, false }) {
+        foreach (bool attach in demo ? new bool[] { false } : (cortexR || (custom && !flash)) ? new bool[] { true } : new bool[] { true, false }) {
             var c = new Dictionary<string, object> {
                 {"name", prefix + (demo ? "RAM counter" : attach ? "Attach" : "Flash and debug")},
                 {"type", "cortex-debug"}, {"request", attach ? "attach" : "launch"},
@@ -99,11 +121,10 @@ class Setup : Form
                 {"servertype", "openocd"}, {"serverpath", FileInKit("openocd/bin/openocd.exe")},
                 {"gdbPath", FileInKit("gdb/bin/arm-none-eabi-gdb.exe")},
                 {"armToolchainPath", Path.GetDirectoryName(FileInKit("gdb/bin/arm-none-eabi-objdump.exe")).Replace('\\','/')},
-                {"searchDir", new string[] { Root.Replace('\\','/') + "openocd/share/openocd/scripts" }},
-                {"configFiles", new string[] { FileInKit(cortexR ? "cortex-r.cfg" : "tm4c1294.cfg") }},
+                {"searchDir", search}, {"configFiles", files},
                 {"openOCDPreConfigLaunchCommands", commands}
             };
-            if (cortexR) {
+            if (cortexR || (custom && attach)) {
                 c["overrideAttachCommands"] = new string[] { "monitor halt" };
                 c["overrideResetCommands"] = new string[] { "monitor halt" };
             } else if (demo) {
@@ -121,7 +142,8 @@ class Setup : Form
             extensions = new { recommendations = new[] { "marus25.cortex-debug" } },
             launch = new { version = "0.2.0", configurations = configs }
         };
-        string path = Path.Combine(folder, "xESK-" + identity + identityHost + link + "-DAP" + lane + "-" + protocol + ".code-workspace");
+        string path = Path.Combine(folder, "xESK-" + identity + identityHost + link + "-DAP" + lane + "-" + protocol +
+                                   (rate == "1000" ? "" : "-" + rate + "kHz") + ".code-workspace");
         string data = new JavaScriptSerializer().Serialize(workspace);
         if (File.Exists(path) && File.ReadAllText(path) == data) return path;
         if (File.Exists(path)) throw new IOException("A different workspace already exists. Rename it before regenerating:\n" + path);
@@ -157,15 +179,31 @@ class Setup : Form
         Controls.Add(b);
         return b;
     }
+    static void OpenWorkspace(string path)
+    {
+        string[] locations = {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                         "Programs", "Microsoft VS Code", "Code.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                         "Microsoft VS Code", "Code.exe")
+        };
+        foreach (string editor in locations) {
+            if (!File.Exists(editor)) continue;
+            Process.Start(new ProcessStartInfo(editor, "--new-window \"" + path + "\"") { UseShellExecute=false });
+            return;
+        }
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute=true });
+    }
+
     Setup()
     {
-        Text = "xESK Debug   |   TM4C / Cortex-R";
+        Text = "xESK Debug   |   VS Code setup";
         Font = new System.Drawing.Font("Segoe UI", 10);
         ClientSize = new System.Drawing.Size(550, 566);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        var mode = Choice("Project", 18, "TM4C1294XL RAM counter demo", "My TM4C1294XL firmware",
+        var mode = Choice("Target profile", 18, "Generic Arm - OpenOCD target file", "TM4C1294XL RAM counter demo", "My TM4C1294XL firmware",
                           "Cortex-R4F - attach", "Cortex-R5F - attach");
         var link = Choice("Connection", 56, "USB", "TCP");
         var hint = LabelAt("Serial (optional)", 132);
@@ -235,16 +273,59 @@ class Setup : Form
         var apLabel = LabelAt("Debug AP (dec)", 360);
         var baseLabel = LabelAt("Debug base (hex)", 398);
         ap.Visible = debugBase.Visible = apLabel.Visible = baseLabel.Visible = false;
-        var note = LabelAt("Requires Cortex-Debug. The RAM demo resets the target.", 436);
-        mode.SelectedIndexChanged += delegate {
-            folder.Enabled = file.Enabled = project.Enabled = browse.Enabled = mode.SelectedIndex != 0;
-            bool r = mode.SelectedIndex >= 2;
+        var targetFile = Field(360);
+        var selectTarget = ActionButton("Target CFG...", 16, 359, 138);
+        var flash = new CheckBox { Left=164, Top=398, Width=365, Text="Also create Flash and debug configuration" };
+        Controls.Add(flash);
+        selectTarget.Click += delegate {
+            using (var dialog = new OpenFileDialog { Filter="OpenOCD target|*.cfg" }) {
+                var dir = Path.Combine(Root, "openocd/share/openocd/scripts/target");
+                if (Directory.Exists(dir)) dialog.InitialDirectory = dir;
+                if (dialog.ShowDialog() == DialogResult.OK) targetFile.Text = dialog.FileName;
+            }
+        };
+        var note = LabelAt("", 436);
+        Action updateNote = delegate {
+            if (rate.Text == "10000") {
+                note.Text = protocol.Text == "JTAG" ? "10 MHz JTAG request can reach 10.101 MHz. Check the target limit."
+                                                    : "10 MHz SWD request gives about 9.804 MHz on the SK-AM64B.";
+            } else if (mode.SelectedIndex == 0) {
+                note.Text = flash.Checked ? "Flash and debug programs the target. Check the ELF and flash driver."
+                                          : "Select a trusted OpenOCD target script. Attach halts the core.";
+            } else if (mode.SelectedIndex == 1) {
+                note.Text = "The RAM demo resets the TM4C and overwrites RAM.";
+            } else if (mode.SelectedIndex == 2 && protocol.Text == "JTAG") {
+                note.Text = "TM4C JTAG maximum request is 9800 kHz to stay under 10 MHz.";
+            } else if (mode.SelectedIndex == 2) {
+                note.Text = "Attach halts the core. Flash and debug programs the target.";
+            } else {
+                note.Text = "Attach halts one core. Enter the debug AP and register base.";
+            }
+        };
+        Action updateRates = delegate {
+            bool limited = (mode.SelectedIndex == 1 || mode.SelectedIndex == 2) && protocol.Text == "JTAG";
+            if (limited && rate.Items.Contains("10000")) {
+                if (rate.Text == "10000") rate.SelectedItem = "9800";
+                rate.Items.Remove("10000");
+            }
+            if (!limited && !rate.Items.Contains("10000")) rate.Items.Add("10000");
+            updateNote();
+        };
+        rate.SelectedIndexChanged += delegate { updateNote(); };
+        flash.CheckedChanged += delegate { updateNote(); };
+        protocol.SelectedIndexChanged += delegate { updateRates(); };
+        Action updateProfile = delegate {
+            folder.Enabled = file.Enabled = project.Enabled = browse.Enabled = mode.SelectedIndex != 1;
+            bool r = mode.SelectedIndex >= 3;
+            targetFile.Visible = selectTarget.Visible = flash.Visible = mode.SelectedIndex == 0;
+            flash.Checked = false;
             ap.Visible = debugBase.Visible = apLabel.Visible = baseLabel.Visible = r;
             protocol.SelectedIndex = r ? 1 : 0;
             ap.Text = debugBase.Text = "";
-            note.Text = r ? "Attach halts one core. Use the AP and debug base from your SoC manual."
-                          : "Requires Cortex-Debug. The RAM demo resets the target.";
+            updateRates();
         };
+        mode.SelectedIndexChanged += delegate { updateProfile(); };
+        updateProfile();
         project.Click += delegate {
             using (var f = new FolderBrowserDialog())
                 if (f.ShowDialog() == DialogResult.OK) folder.Text = f.SelectedPath;
@@ -322,11 +403,12 @@ class Setup : Form
                     throw new ArgumentException("Wait for discovery and select one USB board.");
                 string path = Generate(folder.Text, file.Enabled ? file.Text : "", link.Text, (lane.SelectedIndex+1).ToString(),
                                        protocol.Text.ToLowerInvariant(), rate.Text, address.Text.Trim(),
-                                       mode.SelectedIndex == 2 ? "R4F" : mode.SelectedIndex == 3 ? "R5F" : "",
-                                       ap.Text.Trim(), debugBase.Text.Trim());
-                if (MessageBox.Show("Open this workspace now? Install the recommended Cortex-Debug extension, then press F5.\n\n" + path,
+                                       mode.SelectedIndex == 3 ? "R4F" : mode.SelectedIndex == 4 ? "R5F" : "",
+                                       ap.Text.Trim(), debugBase.Text.Trim(),
+                                       mode.SelectedIndex == 0 ? targetFile.Text.Trim() : null, flash.Checked);
+                if (MessageBox.Show("Open this workspace in VS Code? Use the window marked (Workspace) for F5. Install Cortex-Debug if prompted.\n\n" + path,
                                     Text, MessageBoxButtons.YesNo) == DialogResult.Yes)
-                    Process.Start(new ProcessStartInfo(path) { UseShellExecute=true });
+                    OpenWorkspace(path);
             } catch (Exception ex) { MessageBox.Show(ex.Message, Text); }
         };
     }
@@ -350,6 +432,12 @@ class Setup : Form
                 }
                 if (args.Length == 1 && args[0] == "--discover") {
                     Console.WriteLine(new JavaScriptSerializer().Serialize(Discovery.Browse()));
+                    return 0;
+                }
+                if (args.Length == 10 && args[0] == "--generate" &&
+                    (args[8] == "--target" || args[8] == "--target-flash")) {
+                    Generate(args[1], args[2], args[3], args[4], args[5], args[6], args[7],
+                             target: args[9], flash: args[8] == "--target-flash");
                     return 0;
                 }
                 if ((args.Length != 8 && args.Length != 11) || args[0] != "--generate") return 2;

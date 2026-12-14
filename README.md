@@ -1,7 +1,8 @@
 # xESK Debug for Windows x64
 
-Use an xESK CMSIS-DAP probe with an independently powered EK-TM4C1294XL,
-Cortex-R4F or Cortex-R5F target wired for external debug. You need VS Code
+Set up an xESK CMSIS-DAP probe for an independently powered Arm target.
+The default profile uses a trusted OpenOCD target file and a matching
+32-bit Arm ELF. You need VS Code
 and [Cortex-Debug](https://marketplace.visualstudio.com/items?itemName=marus25.cortex-debug).
 Install the extension once from Extensions. The prebuilt RAM example is for the TM4C only.
 No Python or compiler is needed to use the wizard.
@@ -72,6 +73,43 @@ Generate a workspace for each lane to switch between them. Discovered names
 are saved in the workspace so OpenOCD resolves them again at launch, even
 after an address change. Rename or regenerate a workspace if the board name
 changes. The wizard does not assign a fixed IP or detect which target is wired.
+
+## Choose a target
+
+**Generic Arm** is the default. Select a project directory, its ELF and
+**Target CFG**. After tool setup the file picker starts in OpenOCD's
+`scripts/target` tree. You can also select a trusted target file elsewhere.
+OpenOCD executes the file as Tcl. Use a script that defines the target and
+leaves the adapter and transport to the wizard. The wizard loads the xESK
+adapter first and applies your speed after the script. Avoid board scripts
+that select another probe or initialize the connection themselves.
+
+Attach is the default and halts the core. The target file may perform other
+actions. Enable **Also create Flash and debug configuration** only if your
+script supports the correct flash driver and reset sequence. That adds a
+second launch entry which programs the ELF and runs to main. The wizard
+cannot verify that an ELF or script matches the physical board.
+
+### Clock requests
+
+The default is 1000 kHz. Choose **10000** in **Clock (kHz)** to request
+10 MHz. With the current SK-AM64B firmware, SWD at this request uses a
+nominal 34-tick period (9.804 MHz). JTAG can round to 33 ticks (10.101 MHz).
+Choose 9800 kHz for a nominal 9.804 MHz JTAG clock. TM4C profiles omit
+10000 for JTAG to stay within the 10 MHz rating. Check the target limit
+when choosing a generic script. These numbers are calculated nominal rates.
+Changing the rate creates a separate workspace.
+
+### Open the workspace for F5
+
+The folder and workspace show the same source files. Only the generated
+`.code-workspace` contains this wizard's launch configuration. Choose
+**Yes** after creating it, or use **File > Open Workspace from File** in
+VS Code. Use the window marked **(Workspace)** and select the named xESK
+configuration under Run and Debug. If F5 prompts for a debugger or reports
+an invalid servertype, check that you opened that file and that Cortex-Debug
+is enabled. Opening just the folder misses the OpenOCD settings. The wizard
+does not edit your project's .vscode/launch.json.
 
 ## TM4C1294XL quick start
 

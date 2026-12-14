@@ -13,16 +13,19 @@ import subprocess
 import tempfile
 
 
-def generate(kit, project, link, lane, protocol, host="", elf="", *profile):
+def generate(kit, project, link, lane, protocol, host="", elf="", *profile, rate="1000"):
     return subprocess.run([kit / "setup-vscode.exe", "--generate", str(project), str(elf),
-                           link, str(lane), protocol, "1000", host, *profile], timeout=10).returncode
+                           link, str(lane), protocol, rate, host, *profile], timeout=10).returncode
 
 
 def openocd(config, *commands):
-    argv = [config["serverpath"], "-s", config["searchDir"][0]]
+    argv = [config["serverpath"]]
+    for directory in config["searchDir"]:
+        argv.extend(["-s", directory])
     for cmd in config["openOCDPreConfigLaunchCommands"]:
         argv.extend(["-c", cmd])
-    argv.extend(["-f", config["configFiles"][0]])
+    for script in config["configFiles"]:
+        argv.extend(["-f", script])
     for cmd in commands:
         argv.extend(["-c", cmd])
     return argv
@@ -187,6 +190,33 @@ def check(kit, qemu):
         assert generate(kit, project, "USB", 2, "jtag", "XESK123456ABCDEF", elf) == 0
         ws = project / "xESK-xESK123456abcdef-USB-DAP2-jtag.code-workspace"
         assert "set xESK_SERIAL xESK123456abcdef" in ws.read_text()
+        # Parse a real third-party target script. The demo ELF only supplies
+        # an Arm header for the wizard. Never initialize or load the target.
+        target = kit / "openocd/share/openocd/scripts/target/st/stm32f4x.cfg"
+        for protocol in ("swd", "jtag"):
+            for flag in ("--target", "--target-flash"):
+                assert generate(kit, project, "USB", 2, protocol, "", elf, flag, target, rate="10000") == 0
+                suffix = "-launch" if flag == "--target-flash" else ""
+                ws = project / f"xESK-cfg-stm32f4x{suffix}-USB-DAP2-{protocol}-10000kHz.code-workspace"
+                profiles = json.loads(ws.read_text())["launch"]["configurations"]
+                assert len(profiles) == (2 if suffix else 1)
+                assert profiles[0]["request"] == "attach"
+                assert all(c["servertype"] == "openocd" for c in profiles)
+                if suffix:
+                    assert profiles[1]["request"] == "launch"
+                assert [Path(f).name for f in profiles[0]["configFiles"]] == [
+                    "adapter.cfg", "stm32f4x.cfg", "clock.cfg"]
+                assert "set xESK_KHZ 10000" in profiles[0]["openOCDPreConfigLaunchCommands"]
+                cmd = openocd(profiles[0], "echo [target names]", "adapter speed", "shutdown")
+                output = subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=8, text=True)
+                assert "stm32f4x.cpu" in output and "10000 kHz" in output, output
+        for invalid in (existing, project / "missing.cfg"):
+            assert generate(kit, project, "USB", 1, "swd", "", elf, "--target", invalid) != 0
+        assert generate(kit, project, "USB", 1, "jtag", "", elf, rate="10000") != 0
+        assert generate(kit, project, "USB", 1, "swd", "", elf, rate="10000") == 0
+        assert generate(kit, project, "USB", 1, "jtag", "", elf, rate="9800") == 0
+        assert generate(kit, project, "USB", 1, "jtag", "", elf, "R5F", "1", "0x1000", rate="10000") == 0
+        print("Custom target, OpenOCD backend and clock profiles OK")
     check_info(kit)
     simulate(kit, qemu)
 

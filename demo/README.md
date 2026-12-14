@@ -7,7 +7,7 @@ an xESK probe. With both boards off, align pin 1 on DAP1. Connect the
 probe's USB data port and Ethernet, then power the boards. Install VS Code
 and Cortex-Debug. Follow [the setup guide](../README.md) to prepare the kit.
 Choose **Install tools** if needed and **Test DAP** to confirm the lane.
-Generate two RAM counter workspaces, one for USB and one for TCP, on DAP1
+Select **TM4C1294XL RAM counter demo**. Generate two workspaces, one for USB and one for TCP, on DAP1
 at 1000 kHz SWD. Select TCP on a trusted LAN and pick the board by name and ID.
 The demo resets the MCU and overwrites RAM. Save any work first.
 
@@ -20,7 +20,7 @@ The demo resets the MCU and overwrites RAM. Save any work first.
    and read their interval. Stop the capture and release the device. Repeat
    over Ethernet if the web helper is configured for it. The web tools
    are separate from the debugger download.
-3. Open the USB workspace in VS Code. Open demo main.c, set a breakpoint
+3. Open the USB .code-workspace file in VS Code. Check for (Workspace) in the title. Open demo main.c, set a breakpoint
    on `++count`, add `count` to Watch and press F5. Continue to the breakpoint.
    Show 0, press F10 and show 1. Stop the session.
 4. Wait a few seconds. Open the TCP workspace and repeat. Point out the

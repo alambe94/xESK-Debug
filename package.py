@@ -50,7 +50,7 @@ def stage(archive, source, output):
     if archive is not None:
         include_tools(archive, source, output)
     shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
-    for name in ("adapter.cfg", "tm4c1294.cfg", "cortex-r.cfg", "README.md", "Setup.cs", "Discovery.cs", "Probe.cs", "Dependencies.cs"):
+    for name in ("adapter.cfg", "clock.cfg", "tm4c1294.cfg", "cortex-r.cfg", "README.md", "Setup.cs", "Discovery.cs", "Probe.cs", "Dependencies.cs"):
         shutil.copy2(HERE / name, output / name)
     (output / "demo").mkdir()
     for name in ("main.c", "ram.ld", "README.md"):
