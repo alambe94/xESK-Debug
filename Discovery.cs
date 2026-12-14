@@ -14,6 +14,15 @@ using System.Threading;
 internal sealed class Board
 {
     public string Host, Id, Address;
+    // Index zero is the prompt. Never substitute a different board for a saved value.
+    internal static int PickerIndex(IList<Board> boards, string value)
+    {
+        if (value.Length == 0) return boards.Count == 1 ? 1 : 0;
+        for (int i = 0; i < boards.Count; ++i)
+            if (String.Equals(boards[i].Host, value, StringComparison.Ordinal)) return i + 1;
+        return 0;
+    }
+
     public override string ToString() { return Host + "    " + Id + "    " + Address; }
 }
 

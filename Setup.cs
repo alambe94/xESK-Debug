@@ -219,6 +219,10 @@ class Setup : Form
             Board board = picker.SelectedItem as Board;
             if (board != null) address.Text = board.Host;
         };
+        address.TextChanged += delegate {
+            Board current = picker.SelectedItem as Board;
+            if (current != null && current.Host != address.Text) picker.SelectedIndex = 0;
+        };
         scan.Click += async delegate {
             bool usb = link.Text == "USB";
             int request = ++generation;
@@ -236,14 +240,14 @@ class Setup : Form
             scan.Enabled = true;
             picker.Items.Clear();
             if (found == null || found.Count == 0) {
-                picker.Items.Add(found == null ? "Scan failed. Enter host below" : "None found. Enter manually");
+                picker.Items.Add(found == null ? "Scan failed. Enter manually" : "None found. Enter manually");
                 picker.SelectedIndex = 0;
                 return;
             }
             picker.Items.Add("Choose a board (" + found.Count + ")");
             foreach (var board in found) picker.Items.Add(board);
             picker.Enabled = true;
-            picker.SelectedIndex = found.Count == 1 && address.Text.Length == 0 ? 1 : 0;
+            picker.SelectedIndex = Board.PickerIndex(found, address.Text);
         };
         link.SelectedIndexChanged += delegate {
             ++generation;
@@ -377,7 +381,20 @@ class Setup : Form
             }
         };
         install.Click += async delegate { await ensureTools(); };
+        int selection = 0;
+        Action clearResult = delegate {
+            selection++;
+            if (!busy) status.Text = "Choose Test DAP to check the selected probe lane.";
+        };
+        address.TextChanged += delegate { clearResult(); };
+        lane.SelectedIndexChanged += delegate { clearResult(); };
+        scan.Click += delegate { clearResult(); };
         test.Click += async delegate {
+            if (!scan.Enabled) {
+                status.Text = "Finding boards. Wait for the scan to finish and retry.";
+                return;
+            }
+            int request = selection;
             string transport = link.Text;
             int port = lane.SelectedIndex + 1;
             string target = address.Text.Trim();
@@ -387,9 +404,16 @@ class Setup : Form
             try {
                 if (transport == "TCP") target = Host(target);
                 string serial = await System.Threading.Tasks.Task.Run(() => Probe.Check(transport,target,port));
-                if (!IsDisposed) status.Text = caption + " replied " + serial + ". Target not tested.";
+                if (!IsDisposed && request == selection)
+                    status.Text = "PASS  " + caption + " replied " + serial + ". Target not tested.";
             } catch (Exception ex) {
-                if (!IsDisposed) status.Text = caption + " failed. " + ex.Message;
+                if (IsDisposed || request != selection) return;
+                var socket = ex as System.Net.Sockets.SocketException;
+                if (socket != null && socket.SocketErrorCode == System.Net.Sockets.SocketError.ConnectionRefused)
+                    status.Text = "FAIL  " + caption + " refused on port " + (4440 + port) +
+                                  ". Close other sessions and retry.";
+                else
+                    status.Text = "FAIL  " + caption + ". " + ex.Message;
             } finally { if (!IsDisposed) test.Enabled = true; }
         };
         Shown += delegate { scan.PerformClick(); };

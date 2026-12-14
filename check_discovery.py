@@ -40,6 +40,19 @@ def check():
 using System;
 class Parser {
     static void Main() {
+        var first = new Board { Host="xESK123456abcdef" };
+        var other = new Board { Host="xESK987654fedcba" };
+        var single = new[] { first };
+        var both = new[] { other, first };
+        if (Board.PickerIndex(single, "") != 1 ||
+            Board.PickerIndex(single, first.Host) != 1 ||
+            Board.PickerIndex(both, first.Host) != 2 ||
+            Board.PickerIndex(both, "") != 0 ||
+            Board.PickerIndex(single, other.Host) != 0 ||
+            Board.PickerIndex(single, "manual.local") != 0 ||
+            Board.PickerIndex(new Board[0], first.Host) != 0 ||
+            Board.PickerIndex(new[] { new Board { Host="one.local" } }, "one.local") != 1)
+            throw new Exception("Board selection changed on rescan");
         string text;
         while ((text = Console.ReadLine()) != null) {
             var b = Discovery.Parse(Convert.FromBase64String(text), 987, "192.0.2.10");

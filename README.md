@@ -29,7 +29,12 @@ the release's SHA256SUMS file before extracting. The preview is unsigned.
 USB discovery reads the Windows device tree without claiming an interface.
 Each board is listed once with the available DAP lanes. The wizard selects
 a single probe automatically and uses its USB serial in generated workspaces.
-Use **Find boards** after reconnecting. Select the lane wired to your target.
+Use **Find boards** after reconnecting. The picker reselects a matching
+serial or hostname and leaves unmatched manual entries intact. Select the
+lane wired to your target. Check the **PASS** or **FAIL** line below the
+buttons. If Ethernet refuses a port, close any other debugger on that lane
+and retry. A listed USB device or a discovered hostname alone does not
+confirm that the lane is responding.
 
 ### Tool downloads and offline setup
 
