@@ -1,0 +1,129 @@
+# xESK Debug for Windows x64
+
+Use an xESK CMSIS-DAP probe with an independently powered EK-TM4C1294XL,
+Cortex-R4F or Cortex-R5F target wired for external debug. You need VS Code
+and [Cortex-Debug](https://marketplace.visualstudio.com/items?itemName=marus25.cortex-debug).
+Install the extension once from Extensions. The prebuilt RAM example is for the TM4C only.
+No Python or compiler is needed to use the wizard.
+
+[Download the Windows starter](https://github.com/alambe94/xESK-Debug/releases)
+or follow the [five-minute team demo](demo/README.md).
+Check the ZIP with `Get-FileHash -Algorithm SHA256 <zip-path>` against
+the release's SHA256SUMS file before extracting. The preview is unsigned.
+
+## Choose your package
+
+The bench bundle includes GDB and OpenOCD. For the smaller starter ZIP, add
+the complete tool directories next to `setup-vscode.exe` before opening it.
+
+- Extract [Arm GDB](https://github.com/alambe94/xpack-arm-gdb/archive/cd9b200f6ee674ef950ca6ccf7784be1de940f5a.zip)
+  into `gdb`. Check that `gdb/bin` contains arm-none-eabi-gdb.exe, nm and objdump.
+- Extract the [OpenOCD Windows snapshot](https://github.com/openocd-org/openocd/actions/runs/48998619875/artifacts/16627315631)
+  and its inner tar.gz into `openocd`. Check for `openocd/bin/openocd.exe` and
+  `openocd/share/openocd/scripts`. GitHub may require sign-in for CI artifacts.
+  If expired, use a Windows build with CMSIS-DAP USB bulk and TCP support.
+
+## TM4C1294XL quick start
+
+1. Extract the whole ZIP to a writable folder. Run `setup-vscode.exe`.
+2. Choose **TM4C1294XL RAM counter demo**, USB, DAP1, SWD and 1000 kHz. Connect the
+   probe's USB data port. For Ethernet choose TCP and enter the SK's IPv4
+   address. Use a trusted lab network. No separate GDB server PC is required.
+3. Create and open the generated `.code-workspace`. In Run and Debug select
+   **RAM counter** and press **F5**. The demo resets the target and replaces
+   RAM contents. Keep it off targets doing useful work. It does not program
+   flash. Step into the loop, watch `count` and set a breakpoint on the increment.
+   Reset or power-cycle the target to return to its installed firmware.
+4. For a real project select **My TM4C1294XL firmware**, the source folder and
+   its matching ARM ELF with debug symbols. **Attach** can halt the running
+   core. **Flash and debug** programs the selected firmware and runs to main.
+   Build your ELF first. The wizard never programs the device by itself.
+
+The wizard leaves existing VS Code settings intact. Reopen the generated
+workspace for subsequent sessions. It contains absolute paths. If you move
+the kit or change settings, rename the previous workspace and regenerate.
+Use one probe at a time or specify its exact case-sensitive USB serial.
+DAP1 uses USB interface 5 or TCP 4441. DAP2 uses interface 6 or TCP 4442.
+Start at 100 kHz for wiring checks.
+
+## Generic Cortex-R4F and Cortex-R5F
+
+Select the core, source directory and matching 32-bit Arm ELF. Enter the
+decimal debug AP index (0 through 255) and the core's 4 KiB aligned debug
+register base in hexadecimal from your SoC manual. This address is distinct
+from the program entry point and RAM base. The ELF selects the byte order.
+JTAG is the default. Choose SWD only if the SoC exposes it.
+
+Attach halts one already running core. The wizard uses symbols from the ELF
+and sends no reset or load commands. The reset shortcut also requests halt.
+Both profiles use OpenOCD's `cortex_r4` driver. They assume a directly accessible
+ADIv5 debug port with a single four-bit JTAG TAP or a single SWD target.
+Power, clocks, debug authorization and any debug router must be configured
+before use. Multi-TAP chains, SoC initialization and flash require a board
+configuration. The wizard cannot verify that the ELF matches the selected CPU.
+
+## Tool provenance
+
+- [OpenOCD Windows snapshot d444158](https://github.com/openocd-org/openocd/actions/runs/48998619875)
+  from upstream master, including the Windows TCP socket fixes. This build
+  runs as a 32-bit process on Windows x64. [Source](https://github.com/openocd-org/openocd/tree/d44415841895cfecd2fc7015b1e8e47021cd9d1b).
+- [Standalone Arm GDB](https://github.com/alambe94/xpack-arm-gdb/tree/cd9b200f6ee674ef950ca6ccf7784be1de940f5a),
+  including its README and license in `gdb`.
+- This local preview is for bench evaluation. Before redistributing the tools,
+  provide the corresponding sources and applicable license materials.
+
+## Verification and troubleshooting
+
+The TM4C1294XL RAM demo passed live VS Code tests with Cortex-Debug 1.12.1
+on DAP1 and DAP2 at a requested 1 MHz over USB and Ethernet with both SWD and JTAG.
+Each session stopped on the increment in main.c and showed `count` change
+from 0 to 1 after a step. A separate DAP1 USB SWD test programmed an 88-byte
+test image, stopped and stepped in flash. The original sector was restored
+and the complete 1 MiB readback matched two backups. The wizard does not
+back up or restore your firmware automatically. Physical Cortex-R sessions
+remain unverified.
+
+Close the first session before changing transports. If TCP reports a failed
+CMSIS-DAP Connect after USB, wait a few seconds and reconnect. An immediate
+switch failed once during testing. Both VS Code runs passed with a pause.
+If JTAG reports an all-zero scan chain after an SWD session, stop the
+debugger and reset the test target before retrying. DAP2 required this once.
+GDB can warn about CP1252 conversion while displaying variables.
+
+Offline tests parse all three profiles on both lanes over SWD and JTAG.
+A local TCP responder checks the port, framing and Connect request. QEMU
+provides a separate stepping check for the RAM counter.
+
+## Build the starter from source
+
+Install Python 3.12 or newer and .NET Framework 4.8 on Windows x64.
+Put Arm GNU Toolchain's `arm-none-eabi-gcc` on PATH. From the standalone
+repository root, use a fresh output directory.
+
+```powershell
+python package.py --release dist
+```
+
+This builds and verifies a starter ZIP and SHA256SUMS with no GDB or
+OpenOCD binaries. For offline checks, add the tool directories described
+above to the extracted kit and provide a local QEMU Arm executable.
+
+```powershell
+python check_kit.py dist/xESK-Debug-Starter-Windows-x64 path/to/qemu-system-arm.exe
+```
+
+## Building inside xSDK
+
+Run `python tools/xesk/debug/package.py --release scratch/debug-release`
+to use the repository-managed Arm GCC. For a local bench bundle also
+install the repository's Arm GDB and QEMU tools.
+Download [the Windows snapshot](https://github.com/openocd-org/openocd/actions/runs/48998619875/artifacts/16627315631)
+as `upstream.zip` and [its source](https://codeload.github.com/openocd-org/openocd/zip/d44415841895cfecd2fc7015b1e8e47021cd9d1b)
+as `source.zip` into scratch. Retain the inputs locally as CI artifacts
+expire. Run these commands with Python 3.12 or newer and .NET Framework 4.8.
+
+```powershell
+python tools/xesk/debug/package.py scratch/upstream.zip scratch/source.zip scratch/xESK-Debug
+python tools/xesk/debug/check_kit.py scratch/xESK-Debug tools/qemu/bin/qemu-system-arm.exe
+Compress-Archive -LiteralPath scratch/xESK-Debug -DestinationPath scratch/xESK-Debug.zip
+```
