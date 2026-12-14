@@ -50,7 +50,7 @@ def stage(archive, source, output):
     if archive is not None:
         include_tools(archive, source, output)
     shutil.copy2(ROOT / "LICENSE", output / "LICENSE")
-    for name in ("adapter.cfg", "tm4c1294.cfg", "cortex-r.cfg", "README.md", "Setup.cs"):
+    for name in ("adapter.cfg", "tm4c1294.cfg", "cortex-r.cfg", "README.md", "Setup.cs", "Discovery.cs"):
         shutil.copy2(HERE / name, output / name)
     (output / "demo").mkdir()
     for name in ("main.c", "ram.ld", "README.md"):
@@ -58,7 +58,7 @@ def stage(archive, source, output):
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     subprocess.run([compiler, "/nologo", "/target:winexe", "/optimize+", "/warnaserror",
                     "/reference:System.Windows.Forms.dll", "/reference:System.Drawing.dll",
-                    "/reference:System.Web.Extensions.dll", "/out:setup-vscode.exe", "Setup.cs"],
+                    "/reference:System.Web.Extensions.dll", "/out:setup-vscode.exe", "Setup.cs", "Discovery.cs"],
                    cwd=output, check=True)
     gcc = ROOT / "tools/arm_gcc/bin/arm-none-eabi-gcc.exe"
     if not gcc.is_file():

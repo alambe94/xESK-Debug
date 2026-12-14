@@ -7,13 +7,13 @@ an xESK probe. With both boards off, align pin 1 on DAP1. Connect the
 probe's USB data port and Ethernet, then power the boards. Install VS Code
 and Cortex-Debug. Follow [the setup guide](../README.md) to prepare the kit.
 Generate two RAM counter workspaces, one for USB and one for TCP, on DAP1
-at 1000 kHz SWD. Use the probe's current IPv4 address on a trusted network.
+at 1000 kHz SWD. Select TCP on a trusted LAN and pick the board by name and ID.
 The demo resets the MCU and overwrites RAM. Save any work first.
 
 ## Show the probe
 
 1. In the xESK management UI, show the probe identity, firmware and Ethernet
-   link. Note its IPv4 address. Keep firmware updates out of the live demo.
+   link. Note its .local hostname. Keep firmware updates out of the live demo.
 2. In xLogicWeb, select the probe and a known toggling input with a common
    ground and compatible voltage. Capture a short trace, zoom to two edges
    and read their interval. Stop the capture and release the device. Repeat

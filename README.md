@@ -23,12 +23,35 @@ the complete tool directories next to `setup-vscode.exe` before opening it.
   `openocd/share/openocd/scripts`. GitHub may require sign-in for CI artifacts.
   If expired, use a Windows build with CMSIS-DAP USB bulk and TCP support.
 
+## Find a probe over Ethernet
+
+Select **TCP** to scan the local network. The wizard listens for replies for
+about 1.6 seconds and lists each xESK board once with its hostname, 12-digit
+board ID and current IPv4 address. It uses the firmware's existing
+`_xlogic._tcp.local` advertisement for `xesk-control`. Scanning leaves
+both debug ports free. Choose **Find boards** to refresh.
+
+A single result fills an empty host field. With several probes, pick one by
+ID. You can also enter a name like `bench-01.local` or a numeric IPv4 address.
+Leave the port off. Use a trusted LAN and verify the board before programming.
+If multicast is blocked or the computer cannot resolve .local names, use IPv4.
+
+| Lane | Ethernet port | USB interface |
+| --- | --- | --- |
+| DAP1 | 4441 | 5 |
+| DAP2 | 4442 | 6 |
+
+Choose the lane wired to the target. The two lanes share a hostname.
+Generate a workspace for each lane to switch between them. Discovered names
+are saved in the workspace so OpenOCD resolves them again at launch, even
+after an address change. Rename or regenerate a workspace if the board name
+changes. The wizard does not assign a fixed IP or detect which target is wired.
+
 ## TM4C1294XL quick start
 
 1. Extract the whole ZIP to a writable folder. Run `setup-vscode.exe`.
 2. Choose **TM4C1294XL RAM counter demo**, USB, DAP1, SWD and 1000 kHz. Connect the
-   probe's USB data port. For Ethernet choose TCP and enter the SK's IPv4
-   address. Use a trusted lab network. No separate GDB server PC is required.
+   probe's USB data port. For Ethernet choose TCP and select your board. Use a trusted lab network. No separate GDB server PC is required.
 3. Create and open the generated `.code-workspace`. In Run and Debug select
    **RAM counter** and press **F5**. The demo resets the target and replaces
    RAM contents. Keep it off targets doing useful work. It does not program
@@ -43,7 +66,6 @@ The wizard leaves existing VS Code settings intact. Reopen the generated
 workspace for subsequent sessions. It contains absolute paths. If you move
 the kit or change settings, rename the previous workspace and regenerate.
 Use one probe at a time or specify its exact case-sensitive USB serial.
-DAP1 uses USB interface 5 or TCP 4441. DAP2 uses interface 6 or TCP 4442.
 Start at 100 kHz for wiring checks.
 
 ## Generic Cortex-R4F and Cortex-R5F
@@ -101,6 +123,7 @@ Put Arm GNU Toolchain's `arm-none-eabi-gcc` on PATH. From the standalone
 repository root, use a fresh output directory.
 
 ```powershell
+python check_discovery.py
 python package.py --release dist
 ```
 

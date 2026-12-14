@@ -143,6 +143,20 @@ def check(kit, qemu):
                         ("R4F", "0", "0x123"), ("R5F", "1", "0x1000; exit"), ("R5F", "", "")]:
             assert generate(kit, project, "USB", 1, "jtag", "", elf, *invalid) != 0
         assert generate(kit, project, "USB", 1, "jtag", "", "", "R5F", "0", "0x1000") != 0
+        for lane in (1, 2):
+            assert generate(kit, project, "TCP", lane, "swd", "Bench-01.LOCAL.", elf) == 0
+            workspace = project / f"xESK-bench-01.local-TCP-DAP{lane}-swd.code-workspace"
+            config = json.loads(workspace.read_text())["launch"]["configurations"][0]
+            commands = config["openOCDPreConfigLaunchCommands"]
+            assert "set xESK_HOST bench-01.local" in commands
+            assert f"set xESK_LANE {lane}" in commands
+            assert "127.0.0.1" not in workspace.read_text()
+            subprocess.run(openocd(config, "shutdown"), check=True, timeout=8,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        for bad in ("", ".local", "-x.local", "x-.local", "bad.local;exit", "a.b.local",
+                    "10.0.0.256", "host.local:4441", "test.local\n", "a" * 64 + ".local"):
+            assert generate(kit, project, "TCP", 1, "swd", bad, elf) != 0, bad
+        print("Hostname and dual-lane workspace checks OK")
         assert existing.read_text() == "// existing user configurations\n"
         assert generate(kit, project, "TCP", 1, "swd", "localhost; exit", elf) != 0
         assert generate(kit, project, "TCP", 1, "swd", "127.0.0.2", elf) != 0

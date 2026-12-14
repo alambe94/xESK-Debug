@@ -48,11 +48,17 @@ class Setup : Form
             throw new ArgumentException("Invalid connection settings.");
         var commands = new List<string> { "set xESK_LANE " + lane, "set xESK_TRANSPORT " + protocol,
                                           "set xESK_KHZ " + rate };
+        string identityHost = "";
         if (link == "TCP") {
             IPAddress ip;
-            if (!Regex.IsMatch(address, @"\A[0-9]{1,3}(\.[0-9]{1,3}){3}\z") ||
-                !IPAddress.TryParse(address, out ip) || ip.ToString() != address)
-                throw new ArgumentException("Enter the board's IPv4 address without a port.");
+            address = address.ToLowerInvariant();
+            if (address.EndsWith(".local.", StringComparison.Ordinal))
+                address = address.Substring(0, address.Length - 1);
+            if (!Discovery.LocalName(address) &&
+                (!IPAddress.TryParse(address, out ip) || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+                 ip.ToString() != address))
+                throw new ArgumentException("Enter a board.local name or IPv4 address without a port.");
+            if (Discovery.LocalName(address)) identityHost = address + "-";
             commands.Add("set xESK_HOST " + address);
         } else if (address != "") {
             if (!Regex.IsMatch(address, @"\A[a-zA-Z0-9_-]{1,100}\z"))
@@ -107,7 +113,7 @@ class Setup : Form
             extensions = new { recommendations = new[] { "marus25.cortex-debug" } },
             launch = new { version = "0.2.0", configurations = configs }
         };
-        string path = Path.Combine(folder, "xESK-" + identity + link + "-DAP" + lane + "-" + protocol + ".code-workspace");
+        string path = Path.Combine(folder, "xESK-" + identity + identityHost + link + "-DAP" + lane + "-" + protocol + ".code-workspace");
         string data = new JavaScriptSerializer().Serialize(workspace);
         if (File.Exists(path) && File.ReadAllText(path) == data) return path;
         if (File.Exists(path)) throw new IOException("A different workspace already exists. Rename it before regenerating:\n" + path);
@@ -147,34 +153,83 @@ class Setup : Form
     {
         Text = "xESK Debug   |   TM4C / Cortex-R";
         Font = new System.Drawing.Font("Segoe UI", 10);
-        ClientSize = new System.Drawing.Size(550, 484);
+        ClientSize = new System.Drawing.Size(550, 522);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         var mode = Choice("Project", 18, "TM4C1294XL RAM counter demo", "My TM4C1294XL firmware",
                           "Cortex-R4F - attach", "Cortex-R5F - attach");
         var link = Choice("Connection", 56, "USB", "TCP");
-        var hint = LabelAt("Serial (optional)", 94);
-        var address = Field(94);
-        link.SelectedIndexChanged += delegate {
-            hint.Text = link.Text == "USB" ? "Serial (optional)" : "Board IPv4";
-            address.Text = "";
+        var hint = LabelAt("Serial (optional)", 132);
+        var address = Field(132);
+        var picker = Choice("Discovered board", 94, "Select TCP to find boards");
+        picker.Width = 257;
+        picker.DropDownWidth = 490;
+        var scan = ActionButton("Find boards", 427, 92, 102);
+        picker.Enabled = scan.Enabled = false;
+        var lane = Choice("DAP port", 170, "DAP1  /  USB interface 5", "DAP2  /  USB interface 6");
+        int generation = 0;
+        picker.SelectedIndexChanged += delegate {
+            Board board = picker.SelectedItem as Board;
+            if (board != null) address.Text = board.Host;
         };
-        var lane = Choice("DAP port", 132, "1", "2");
-        var protocol = Choice("Protocol", 170, "SWD", "JTAG");
-        var rate = Choice("Clock (kHz)", 208, Rates);
+        scan.Click += async delegate {
+            int request = ++generation;
+            scan.Enabled = picker.Enabled = false;
+            picker.Items.Clear();
+            picker.Items.Add("Looking for xESK boards...");
+            picker.SelectedIndex = 0;
+            List<Board> found = null;
+            try {
+                found = await System.Threading.Tasks.Task.Run(() => Discovery.Browse());
+            } catch (System.Net.NetworkInformation.NetworkInformationException) { }
+              catch (System.Net.Sockets.SocketException) { }
+            if (IsDisposed || request != generation) return;
+            scan.Enabled = true;
+            picker.Items.Clear();
+            if (found == null || found.Count == 0) {
+                picker.Items.Add(found == null ? "Scan failed. Enter host below" : "None found. Enter host below");
+                picker.SelectedIndex = 0;
+                return;
+            }
+            picker.Items.Add("Choose a board (" + found.Count + ")");
+            foreach (var board in found) picker.Items.Add(board);
+            picker.Enabled = true;
+            picker.SelectedIndex = found.Count == 1 && address.Text.Length == 0 ? 1 : 0;
+        };
+        link.SelectedIndexChanged += delegate {
+            ++generation;
+            bool tcp = link.Text == "TCP";
+            int selected = lane.SelectedIndex;
+            lane.Items.Clear();
+            lane.Items.AddRange(tcp ? new string[] { "DAP1  /  TCP 4441", "DAP2  /  TCP 4442" }
+                                    : new string[] { "DAP1  /  USB interface 5", "DAP2  /  USB interface 6" });
+            lane.SelectedIndex = selected;
+            hint.Text = tcp ? "Host or IPv4" : "Serial (optional)";
+            address.Text = "";
+            picker.Items.Clear();
+            picker.Enabled = false;
+            scan.Enabled = tcp;
+            if (tcp) scan.PerformClick();
+            else {
+                picker.Items.Add("Select TCP to find boards");
+                picker.SelectedIndex = 0;
+            }
+        };
+        var protocol = Choice("Protocol", 208, "SWD", "JTAG");
+        var rate = Choice("Clock (kHz)", 246, Rates);
         rate.SelectedIndex = 1;
-        var folder = Field(246);
-        var file = Field(284);
-        var project = ActionButton("Project folder...", 16, 245, 138);
-        var browse = ActionButton("Select ELF...", 16, 283, 138);
+        var folder = Field(284);
+        var file = Field(322);
+        var project = ActionButton("Project folder...", 16, 283, 138);
+        var browse = ActionButton("Select ELF...", 16, 321, 138);
         folder.Enabled = file.Enabled = project.Enabled = browse.Enabled = false;
-        var ap = Field(322);
-        var debugBase = Field(360);
-        var apLabel = LabelAt("Debug AP (dec)", 322);
-        var baseLabel = LabelAt("Debug base (hex)", 360);
+        var ap = Field(360);
+        var debugBase = Field(398);
+        var apLabel = LabelAt("Debug AP (dec)", 360);
+        var baseLabel = LabelAt("Debug base (hex)", 398);
         ap.Visible = debugBase.Visible = apLabel.Visible = baseLabel.Visible = false;
-        var note = LabelAt("Requires Cortex-Debug. The RAM demo resets the target.", 398);
+        var note = LabelAt("Requires Cortex-Debug. The RAM demo resets the target.", 436);
         mode.SelectedIndexChanged += delegate {
             folder.Enabled = file.Enabled = project.Enabled = browse.Enabled = mode.SelectedIndex != 0;
             bool r = mode.SelectedIndex >= 2;
@@ -195,12 +250,12 @@ class Setup : Form
                     if (folder.Text == "") folder.Text = Path.GetDirectoryName(file.Text);
                 }
         };
-        var create = ActionButton("Create workspace", 338, 438, 191);
+        var create = ActionButton("Create workspace", 338, 476, 191);
         create.Click += delegate {
             try {
                 if (file.Enabled && (file.Text.Trim()=="" || folder.Text.Trim()==""))
                     throw new ArgumentException("Select your project folder and executable.");
-                string path = Generate(folder.Text, file.Enabled ? file.Text : "", link.Text, lane.Text,
+                string path = Generate(folder.Text, file.Enabled ? file.Text : "", link.Text, (lane.SelectedIndex+1).ToString(),
                                        protocol.Text.ToLowerInvariant(), rate.Text, address.Text.Trim(),
                                        mode.SelectedIndex == 2 ? "R4F" : mode.SelectedIndex == 3 ? "R5F" : "",
                                        ap.Text.Trim(), debugBase.Text.Trim());
@@ -216,6 +271,10 @@ class Setup : Form
     {
         if (args.Length > 0) {
             try {
+                if (args.Length == 1 && args[0] == "--discover") {
+                    Console.WriteLine(new JavaScriptSerializer().Serialize(Discovery.Browse()));
+                    return 0;
+                }
                 if ((args.Length != 8 && args.Length != 11) || args[0] != "--generate") return 2;
                 if (args.Length == 11 && args[8] == "") return 2;
                 Array.Resize(ref args, 11);
