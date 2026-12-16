@@ -53,7 +53,8 @@ def check(page, chrome, output):
             for board in ("tm4c1294xl", "mspm0g3507"):
                 image = z.read(f"xesk-support/demo/{board}.out")
                 assert image[:5] == b"\x7fELF\x01" and image[18:20] == b"\x28\x00"
-                assert 0x20000000 <= int.from_bytes(image[24:28], "little") < 0x20008000
+                base = 0x20200000 if board == "mspm0g3507" else 0x20000000
+                assert base <= int.from_bytes(image[24:28], "little") < base + 0x8000
             assert not any(
                 n.lower().endswith((".exe", ".dll", ".cmd", ".ps1"))
                 for n in z.namelist()

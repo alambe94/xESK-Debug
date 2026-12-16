@@ -191,7 +191,7 @@ function build(image) {
             c.overrideAttachCommands=["monitor halt"];
             c.overrideResetCommands=["monitor halt"];
         } else if (demo) {
-            c.overrideResetCommands=c.overrideLaunchCommands=["monitor reset halt","load","set $sp = 0x20008000","set $pc = main"];
+            c.overrideResetCommands=c.overrideLaunchCommands=["monitor reset halt","load","set $sp = "+(msp?"0x20208000":"0x20008000"),"set $pc = main"];
             c.breakAfterReset=true;
         } else if (!attach && ram) {
             if (mode==="srst") c.openOCDPreConfigLaunchCommands.push("set xESK_SRST 1");

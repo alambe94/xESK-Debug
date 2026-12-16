@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 ENTRY(main)
-MEMORY { RAM (rwx) : ORIGIN = 0x20000000, LENGTH = 32K }
+MEMORY { RAM (rwx) : ORIGIN = RAM_ORIGIN, LENGTH = 32K }
 PHDRS
 {
     code PT_LOAD FLAGS(5);
