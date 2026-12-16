@@ -38,7 +38,7 @@ Use organization-approved tools and verify downloaded archives with
 1. Select the CPU, debug session, connection and lane. USB interfaces 5
    and 6 correspond to DAP1 and DAP2. TCP uses ports 4441 and 4442.
    Enter an IPv4 address or resolvable .local name. No discovery is attempted.
-2. The TM4C1294XL example includes a target-only Arm RAM ELF and source.
+2. Both LaunchPad demos include a board-specific Arm ELF (.out) and source.
    For your project, browse a 32-bit Arm ELF. The browser sees its name,
    not its full path. Enter the absolute path on the debug computer or
    place the matching file beside the workspace at the indicated relative
@@ -50,8 +50,24 @@ Use organization-approved tools and verify downloaded archives with
    Workspace file only reuses an existing support folder from this release.
 4. Choose a configuration in Run and Debug. Attach can halt the core.
    Launch may reset, overwrite RAM or program flash as selected. Press F5.
-   For the TM4C demo, break at ++count in xesk-support/demo/main.c.
+   For either demo, break at ++count in xesk-support/demo/blink.c.
    Source paths in your own ELF must match this machine.
+
+## Step through the LaunchPad demos
+
+| Board | Default | RAM image | LED |
+| --- | --- | --- | --- |
+| EK-TM4C1294XL | DAP1 | tm4c1294xl.out | D1 on PN1 |
+| LP-MSPM0G3507 | DAP2, SWD only, 1 MHz | mspm0g3507.out | Red LED1 on PA0, J4 fitted |
+
+Power the board, isolate its onboard probe and verify ground and VTref.
+MSPM0 examination may reset the MCU even during attach. Use the matching
+LaunchPad only. Each RAM demo resets the core and replaces SRAM without
+programming flash. Open each workspace in its own window. Press F5 to
+load, then F5 to continue. Watch `count` and `led_on`. At `++count`, press
+F10 three times to change the LED. Use F11 on `led_write` to inspect GPIO.
+Disable the breakpoint and continue for continuous blinking. The software
+delay depends on the reset clock. Use a fresh ZIP for the new support files.
 
 ## USB debugging during xLOGIC capture
 

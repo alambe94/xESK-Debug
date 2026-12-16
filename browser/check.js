@@ -10,7 +10,25 @@
             $(id).files=transfer.files;
         };
         const demo=current, examples=[configs()[0]];
+        check(configs()[0].executable===support+"demo/tm4c1294xl.out","TM4C RAM");
         check(configs()[0].breakAfterReset && !configs()[0].serverpath,"default demo");
+        await choose("cpu","m0plus");
+        const msp=current, mspDemo=configs()[0];
+        check(val("lane")==="2" && val("protocol")==="swd" && $("protocol").disabled &&
+            mspDemo.openOCDPreConfigLaunchCommands.includes("set xESK_KHZ 1000"),"MSPM0 defaults");
+        check(mspDemo.configFiles[0]===support+"mspm0g3507.cfg" &&
+            mspDemo.executable===support+"demo/mspm0g3507.out" && mspDemo.breakAfterReset,"MSPM0 RAM");
+        await choose("protocol","jtag");
+        check(!current,"MSPM0 accepted JTAG");
+        await choose("protocol","swd");
+        await choose("lane","1");
+        await choose("link","TCP");
+        await choose("host","probe.local");
+        check(configs()[0].openOCDPreConfigLaunchCommands.includes("set xESK_LANE 1") &&
+            configs()[0].openOCDPreConfigLaunchCommands.includes("set xESK_HOST probe.local"),"MSPM0 TCP");
+        await choose("link","USB");
+        await choose("cpu","m4");
+        check(!$("protocol").disabled && val("lane")==="1","restore TM4C");
         await choose("protocol","jtag");
         check(!Array.from($("rate").options).some(x=>x.value==="10000"),"TM4C ceiling");
         await choose("lane","2");
@@ -91,7 +109,14 @@
         await choose("cpu","m4");
         await choose("mode","flash");
         check(configs()[1].request==="launch","TM4C flash");
+        await choose("cpu","m0plus");
+        await choose("mode","attach");
+        check(configs().length===1 && configs()[0].request==="attach" &&
+            configs()[0].overrideAttachCommands.join()==="monitor halt","MSPM0 attach");
+        await choose("mode","flash");
+        check(configs()[1].request==="launch" && configs()[1].runToEntryPoint==="main","MSPM0 flash");
         const payload = new Uint8Array(await archive(demo).arrayBuffer());
-        document.body.textContent=JSON.stringify({count,examples,data:btoa(Array.from(payload,n=>String.fromCharCode(n)).join(""))});
+        const mspZip = new Uint8Array(await archive(msp).arrayBuffer());
+        document.body.textContent=JSON.stringify({count,examples,msp:btoa(Array.from(mspZip,n=>String.fromCharCode(n)).join("")),data:btoa(Array.from(payload,n=>String.fromCharCode(n)).join(""))});
     } catch(e) { document.body.textContent=String(e)+" "+e.stack; }
 })();

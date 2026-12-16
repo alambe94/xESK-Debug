@@ -3,7 +3,8 @@ const $ = id => document.getElementById(id);
 const val = id => $(id).value.trim();
 const show = (ids, visible) => ids.split(" ").forEach(id => $(id).parentElement.hidden = !visible);
 const modes = {
-    m4: {demo:"TM4C1294XL - RAM counter", attach:"TM4C1294XL - attach", flash:"TM4C1294XL - attach and flash"},
+    m4: {demo:"TM4C1294XL - RAM blink + counter", attach:"TM4C1294XL - attach", flash:"TM4C1294XL - attach and flash"},
+    m0plus: {demo:"MSPM0G3507 - RAM blink + counter", attach:"MSPM0G3507 - attach", flash:"MSPM0G3507 - attach and flash"},
     r4: {attach:"Generic - attach", iram:"IRAM load - manual reset", srst:"IRAM load - verified SRST"},
     r5: {attach:"Attach to running core / second xESK", ram:"Standalone RAM - CPU reset and load", axi:"Standalone SRAM - AXI-AP load"},
     custom: {attach:"Attach with target CFG", flash:"Attach and flash with target CFG"}
@@ -16,7 +17,7 @@ function requireValue(ok, message) {
     if (!ok) throw Error(message);
 }
 function updateControls(id) {
-    const cpu = val("cpu"), k3 = cpu === "r5", generic = cpu === "r4";
+    const cpu = val("cpu"), k3 = cpu === "r5", generic = cpu === "r4", msp = cpu === "m0plus";
     if (cpu !== previous) {
         if (previous === "r4") r4 = [val("ap"), val("base")];
         $("mode").replaceChildren(...Object.entries(modes[cpu]).map(([v,t]) => new Option(t,v)));
@@ -24,6 +25,10 @@ function updateControls(id) {
         $("stop").value = generic ? "C_Entry" : "main";
         $("srst").checked = false;
         if (generic) [$("ap").value,$("base").value] = r4;
+        if (msp || (previous === "m0plus" && cpu === "m4")) {
+            $("lane").value = msp ? "2" : "1";
+            $("rate").value = "1000";
+        }
         previous = cpu;
     }
     const mode = val("mode"), tcp = val("link") === "TCP";
@@ -36,7 +41,7 @@ function updateControls(id) {
     show("host", tcp);
     show("serial", !tcp);
     $("core").disabled = k3 && mode !== "attach";
-    $("protocol").disabled = k3;
+    $("protocol").disabled = k3 || msp;
     $("ap").readOnly = $("base").readOnly = k3;
     if (k3) {
         if ($("core").disabled) $("core").selectedIndex = 0;
@@ -55,12 +60,13 @@ function updateControls(id) {
     $("clock").textContent = val("rate") === "10000" ? (val("protocol")==="jtag" ?
         "A 10 MHz request can reach 10.101 MHz. Check your target limit." :
         "A 10 MHz SWD request gives about 9.804 MHz on SK-AM64B.") : "";
-    $("hint").textContent = generic ? "Verify AP and debug base for your target. The reference values are editable." :
+    $("hint").textContent = msp ? "MSPM0G3507 uses SWD. Target examination may reset the MCU, even on attach." :
+        generic ? "Verify AP and debug base for your target. The reference values are editable." :
         k3 ? (mode==="attach" ? "Select an enabled core and its matching ELF. Attach halts this core." :
         "Standalone MAIN0 core 0 only. Never load over a running multicore xESK.") : "";
     $("effect").textContent = {
         attach:"Attach halts the selected target. No program load requested.",
-        demo:"Resets the TM4C and replaces demo RAM. Leaves flash intact.",
+        demo:"Resets the "+(msp?"MSPM0G3507":"TM4C")+" and replaces demo RAM. Leaves flash intact.",
         flash:"Choose Attach or Flash and debug. Flash writes the target.",
         iram:"Reset manually before F5. Check IRAM addresses against your linker map.",
         srst:"Issues a physical reset before loading IRAM. Unverified on the perfboard.",
@@ -132,7 +138,9 @@ function build(image) {
     const cpu=val("cpu"), mode=val("mode"), lane=val("lane"), protocol=val("protocol"), rate=val("rate");
     const demo=mode==="demo", custom=cpu==="custom", k3=cpu==="r5", r4=cpu==="r4", tcp=val("link")==="TCP";
     const ram=["iram","srst","ram","axi"].includes(mode), soc=val("device")==="AM243x"?"am243":"am642";
-    const elf=demo ? support+"demo/counter.elf" : filePath("elf",/\.(elf|out|axf)$/i);
+    const msp=cpu==="m0plus";
+    if (msp) requireValue(protocol==="swd","MSPM0G3507 requires SWD.");
+    const elf=demo ? support+(msp?"demo/mspm0g3507.out":"demo/tm4c1294xl.out") : filePath("elf",/\.(elf|out|axf)$/i);
     const cmds=["set xESK_LANE "+lane,"set xESK_TRANSPORT "+protocol,"set xESK_KHZ "+rate];
     if (tcp) {
         const h=val("host").toLowerCase();
@@ -156,17 +164,17 @@ function build(image) {
     }
     if (ram) requireValue(/^[A-Za-z_]\w{0,127}$/.test(val("stop")),"Enter a simple breakpoint symbol.");
     if (mode==="srst") requireValue($("srst").checked,"Verify SRST support or choose manual reset.");
-    const files=[support+(r4?"cortex-r.cfg":k3?"k3-r5.cfg":"tm4c1294.cfg")], dirs=[];
+    const files=[support+(msp?"mspm0g3507.cfg":r4?"cortex-r.cfg":k3?"k3-r5.cfg":"tm4c1294.cfg")], dirs=[];
     if (custom) {
         const cfg=filePath("cfg",/\.cfg$/i);
         files.splice(0,1,support+"adapter.cfg",cfg,support+"clock.cfg");
         dirs.push(cfg.slice(0,cfg.lastIndexOf("/")));
     }
     if (val("scripts")) dirs.push(pathOf(val("scripts"),true));
-    const tag=["xESK",cpu.toUpperCase(),...(k3?[val("device"),val("core")]:[]),val("link"),"DAP"+lane,protocol,mode].join("-");
+    const tag=["xESK",msp?"MSPM0G3507":cpu.toUpperCase(),...(k3?[val("device"),val("core")]:[]),val("link"),"DAP"+lane,protocol,mode].join("-");
     const configs=[];
     for (const attach of demo?[false]:mode==="attach"?[true]:[true,false]) {
-        const label=attach?"Attach":demo?"RAM counter":ram?"Load to "+val("stop"):"Flash and debug";
+        const label=attach?"Attach":demo?"RAM blink + counter":ram?"Load to "+val("stop"):"Flash and debug";
         const c={name:tag+" / "+label,type:"cortex-debug",request:attach?"attach":"launch",
             cwd:demo?support+"demo":root,executable:elf,servertype:"openocd",configFiles:files,
             openOCDPreConfigLaunchCommands:[...cmds]};
@@ -179,7 +187,7 @@ function build(image) {
             c.serverpath=pathOf(val("ocd"),true);
             requireValue(/\/openocd(\.exe)?$/i.test(c.serverpath),"Enter the full path to openocd or openocd.exe.");
         }
-        if (attach && (custom || k3 || r4)) {
+        if (attach && (custom || k3 || r4 || msp)) {
             c.overrideAttachCommands=["monitor halt"];
             c.overrideResetCommands=["monitor halt"];
         } else if (demo) {
