@@ -46,19 +46,26 @@ def check(page, chrome, output):
         assert raw.startswith('{"count"'), raw[:500]
         result = json.loads(raw)
     assert result["count"] == 32
-    with zipfile.ZipFile(io.BytesIO(base64.b64decode(result["data"]))) as z:
-        assert z.testzip() is None
-        assert not any(
-            n.lower().endswith((".exe", ".dll", ".cmd", ".ps1")) for n in z.namelist()
-        )
-        for name in z.namelist():
-            assert (output / name).resolve().is_relative_to(output.resolve())
-        z.extractall(output)
+    for key in ("data", "msp"):
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(result[key]))) as z:
+            assert z.testzip() is None
+            assert "xesk-support/demo/blink.c" in z.namelist()
+            for board in ("tm4c1294xl", "mspm0g3507"):
+                image = z.read(f"xesk-support/demo/{board}.out")
+                assert image[:5] == b"\x7fELF\x01" and image[18:20] == b"\x28\x00"
+                assert 0x20000000 <= int.from_bytes(image[24:28], "little") < 0x20008000
+            assert not any(
+                n.lower().endswith((".exe", ".dll", ".cmd", ".ps1"))
+                for n in z.namelist()
+            )
+            for name in z.namelist():
+                assert (output / name).resolve().is_relative_to(output.resolve())
+            z.extractall(output)
     (output / "examples.json").write_text(
         json.dumps(result["examples"]), encoding="utf8"
     )
     print(
-        "Chrome passed all profiles, 32 K3 combinations, input guards and ZIP integrity"
+        "Chrome passed MSPM0G3507, TM4C and Cortex-R profiles, 32 K3 combinations, input guards and ZIP integrity"
     )
 
 

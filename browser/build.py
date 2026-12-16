@@ -26,38 +26,50 @@ def build(directory):
         gcc = shutil.which("arm-none-eabi-gcc")
     if not gcc:
         raise FileNotFoundError(
-            "Install arm-none-eabi-gcc to build the TM4C RAM example"
+            "Install arm-none-eabi-gcc to build the Arm RAM examples"
         )
     directory.mkdir(exist_ok=True, parents=True)
-    support = ("adapter.cfg", "clock.cfg", "cortex-r.cfg", "k3-r5.cfg", "tm4c1294.cfg")
+    support = (
+        "adapter.cfg",
+        "clock.cfg",
+        "cortex-r.cfg",
+        "k3-r5.cfg",
+        "tm4c1294.cfg",
+        "mspm0g3507.cfg",
+    )
     files = {name: text_bytes(DEBUG / name) for name in support}
     files["LICENSE"] = text_bytes(root / "LICENSE")
     with tempfile.TemporaryDirectory(dir=directory) as work:
         demo = Path(work)
-        for name in ("main.c", "ram.ld"):
+        for name in ("blink.c", "blink.ld"):
             files["demo/" + name] = text_bytes(DEBUG / "demo" / name)
             (demo / name).write_bytes(files["demo/" + name])
-        subprocess.run(
-            [
-                gcc,
-                "-mcpu=cortex-m4",
-                "-mthumb",
-                "-O0",
-                "-g2",
-                "-ffreestanding",
-                "-nostdlib",
-                "-T",
-                "ram.ld",
-                f"-fdebug-prefix-map={demo.resolve().as_posix()}=.",
-                f"-fdebug-prefix-map={Path(gcc).resolve().parents[1].as_posix()}=/arm-toolchain",
-                "-o",
-                "counter.elf",
-                "main.c",
-            ],
-            cwd=demo,
-            check=True,
-        )
-        files["demo/counter.elf"] = (demo / "counter.elf").read_bytes()
+        for cpu, board, output_name in (
+            ("cortex-m4", "TM4C1294XL", "tm4c1294xl.out"),
+            ("cortex-m0plus", "MSPM0G3507", "mspm0g3507.out"),
+        ):
+            subprocess.run(
+                [
+                    gcc,
+                    f"-mcpu={cpu}",
+                    "-mthumb",
+                    f"-D{board}",
+                    "-O0",
+                    "-g2",
+                    "-ffreestanding",
+                    "-nostdlib",
+                    "-T",
+                    "blink.ld",
+                    f"-fdebug-prefix-map={demo.resolve().as_posix()}=.",
+                    f"-fdebug-prefix-map={Path(gcc).resolve().parents[1].as_posix()}=/arm-toolchain",
+                    "-o",
+                    output_name,
+                    "blink.c",
+                ],
+                cwd=demo,
+                check=True,
+            )
+            files[f"demo/{output_name}"] = (demo / output_name).read_bytes()
     assets = {
         name: base64.b64encode(data).decode("ascii") for name, data in files.items()
     }
