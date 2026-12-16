@@ -44,9 +44,9 @@ def build(directory):
         for name in ("blink.c", "blink.ld"):
             files["demo/" + name] = text_bytes(DEBUG / "demo" / name)
             (demo / name).write_bytes(files["demo/" + name])
-        for cpu, board, output_name in (
-            ("cortex-m4", "TM4C1294XL", "tm4c1294xl.out"),
-            ("cortex-m0plus", "MSPM0G3507", "mspm0g3507.out"),
+        for cpu, board, output_name, ram_origin in (
+            ("cortex-m4", "TM4C1294XL", "tm4c1294xl.out", "0x20000000"),
+            ("cortex-m0plus", "MSPM0G3507", "mspm0g3507.out", "0x20200000"),
         ):
             subprocess.run(
                 [
@@ -60,6 +60,7 @@ def build(directory):
                     "-nostdlib",
                     "-T",
                     "blink.ld",
+                    f"-Wl,--defsym=RAM_ORIGIN={ram_origin}",
                     f"-fdebug-prefix-map={demo.resolve().as_posix()}=.",
                     f"-fdebug-prefix-map={Path(gcc).resolve().parents[1].as_posix()}=/arm-toolchain",
                     "-o",
